@@ -1,0 +1,233 @@
+# AtomS3U and RollerCAN Wave Controls
+
+## 1. Overview and safety
+
+This notebook demonstrates the two distinct RGB targets and RollerCAN motor control:
+
+* `AtomS3U.RGB` controls the AtomS3U onboard WS2812 LED.
+* `AtomS3U.RollerCAN.RGB` controls the LEDs inside the RollerCAN unit.
+* `AtomS3U.RollerCAN` controls the motor and requires a heartbeat-backed session.
+
+Motor wave playback enables real motion. Secure the mechanical load, keep the
+surrounding area clear, verify the power supply, and keep the cleanup section
+available before running any motor section. RGB examples do not enable the motor.
+
+## 2. Install packages
+
+Use the Hex packages for a released version. Kino is optional and is included for
+notebook extensions.
+
+```elixir
+Mix.install([
+  {:atoms3u, "~> 0.1.0"},
+  {:kino, "~> 0.18.0"}
+])
+```
+
+For development before a Hex release, clone both repositories and use local paths:
+
+```elixir
+# Mix.install([
+#   {:wave, path: "/absolute/path/to/wave"},
+#   {:atoms3u, path: "/absolute/path/to/atoms3u"},
+#   {:kino, "~> 0.18.0"}
+# ])
+```
+
+## 3. Network and runtime configuration
+
+The default firmware uses long names and these addresses:
+
+* Mac Livebook runtime: `livebook_runtime@YOUR_LIVEBOOK_IP`
+* AtomVM node: `atoms3u@YOURIP`
+* Distribution cookie: `AtomVM`
+* RollerCAN I2C address: `0x64`, firmware V3, device ID 2
+
+Use an Attached or Standalone runtime with distributed Erlang enabled. Do not use
+the Livebook web-server node as the evaluation runtime. The current client uses
+the node name and cookie above; change `AtomS3U.Connection` before compiling if
+your network differs.
+
+```elixir
+AtomS3U.Connection.ensure_connected()
+```
+
+A successful result is `:ok`. `{:error, :disconnected}` means the AtomVM node or
+its distribution service is unavailable; RGB and motor commands should be retried
+only after the node recovers.
+
+## 4. Motor session and status
+
+Opening a session always writes `motor_output=0`. The client heartbeat runs every
+750 ms and the independent board watchdog expires after 3500 ms without a valid
+heartbeat. A reconnect requires a new session and an explicit enable.
+
+```elixir
+:ok = AtomS3U.RollerCAN.connect()
+AtomS3U.RollerCAN.status()
+```
+
+The expected stopped state includes `motor_output: 0` and `enabled: false`.
+
+## 5. AtomS3U onboard RGB
+
+Named colors use conservative channel values. An integer from 0 through 255 is
+grayscale, and a three-integer call sets explicit channels.
+
+```elixir
+AtomS3U.RGB.set(:red)
+Process.sleep(700)
+AtomS3U.RGB.set(16)
+Process.sleep(700)
+AtomS3U.RGB.set(0, 0, 32)
+```
+
+Board-side timers implement blinking. A list is played recursively and zero is an
+off stage.
+
+```elixir
+AtomS3U.RGB.blink([:red, :purple, 0, :blue])
+```
+
+```elixir
+AtomS3U.RGB.off()
+```
+
+## 6. RollerCAN device RGB
+
+These commands target the RollerCAN LEDs, not the AtomS3U WS2812. Firmware V3 uses
+BGR channel bytes at registers `0x30..0x32`; register `0x33=1` selects user color.
+The driver keeps I2C ownership inside `Grove.RollerCANServer`.
+
+```elixir
+AtomS3U.RollerCAN.RGB.set(:white)
+Process.sleep(700)
+AtomS3U.RollerCAN.RGB.blink(6, 200, :purple)
+```
+
+```elixir
+AtomS3U.RollerCAN.RGB.off()
+```
+
+## 7. Pure waveform sampling
+
+Wave construction and sampling perform no I/O. Period and duration are
+milliseconds, and scalar samples are rounded to two decimal places.
+
+```elixir
+{:ok, wave} = Wave.build(%Wave.Saw{min: 0.0, max: 1.0, period: 2_000})
+
+for elapsed <- [0, 250, 500, 1_000, 1_500, 2_000] do
+  {elapsed, Wave.sample(wave, elapsed)}
+end
+```
+
+`Wave.Modulated` accepts numbers or other scalar waves for `min`, `max`, and
+`period`. Dynamic periods must remain positive. `Wave.Composed` supports `:sum`
+and `:multiply`.
+
+```elixir
+%Wave.Composed{
+  left: %Wave.Saw{min: 0.0, max: 100.0, period: 2_000},
+  right: %Wave.Cycles{min: 0.0, max: 1.0, period: 4_000},
+  operation: :multiply,
+  duration: 10_000
+}
+|> Wave.build()
+```
+
+## 8. RGB wave playback
+
+A scalar wave produces grayscale. `Wave.RGB` uses independent channel waves.
+Overflow strategies are `:clamp` (limit), `:loop` (wrap around 256), and `:cycle`
+(reflect at the boundaries). Each RGB target has one wave runner; a new command
+replaces its previous wave.
+
+```elixir
+AtomS3U.RollerCAN.RGB.wave(
+  %Wave.RGB{
+    r: %Wave.Saw{min: 0, max: 255, period: 2_000},
+    g: %Wave.Cycles{min: 0, max: 128, period: 3_000},
+    b: %Wave.Square{min: 0, max: 255, period: 1_000},
+    duration: 5_000
+  },
+  :clamp
+)
+```
+
+```elixir
+AtomS3U.RGB.wave(%Wave.Cycles{min: 0, max: 64, period: 1_500, duration: 5_000})
+```
+
+```elixir
+AtomS3U.RollerCAN.RGB.off()
+AtomS3U.RGB.off()
+```
+
+## 9. Motor wave playback
+
+This section enables the motor. Speed values are RollerCAN protocol units. The
+runner updates speed every 50 ms, replaces any previous motor wave, and disables
+output when duration expires. The watchdog remains the final protection if the
+client or network fails.
+
+```elixir
+AtomS3U.RollerCAN.wave(%Wave.Saw{
+  min: 0.0,
+  max: 20_000.0,
+  period: 3_000,
+  duration: 5_000
+})
+```
+
+Wait for completion and inspect the stopped state:
+
+```elixir
+Process.sleep(5_500)
+AtomS3U.RollerCAN.status()
+```
+
+## 10. Three-target synchronized example
+
+The three runners execute asynchronously. Start both RGB targets first and the
+motor last, then run cleanup after all durations expire.
+
+```elixir
+:ok =
+  AtomS3U.RollerCAN.RGB.wave(%Wave.Cycles{
+    min: 0,
+    max: 64,
+    period: 1_500,
+    duration: 5_000
+  })
+
+:ok =
+  AtomS3U.RGB.wave(%Wave.Saw{
+    min: 0,
+    max: 64,
+    period: 1_500,
+    duration: 5_000
+  })
+
+:ok =
+  AtomS3U.RollerCAN.wave(%Wave.Saw{
+    min: 0.0,
+    max: 20_000.0,
+    period: 3_000,
+    duration: 5_000
+  })
+```
+
+## 11. Cleanup
+
+Always leave the LEDs off and the motor session closed after an experiment.
+
+```elixir
+AtomS3U.RollerCAN.RGB.off()
+AtomS3U.RGB.off()
+AtomS3U.RollerCAN.stop()
+AtomS3U.RollerCAN.status()
+```
+
+Expected final motor values are `motor_output: 0`, `enabled: false`, and
+`session_active: false`.
