@@ -1,18 +1,6 @@
 # AtomS3U
 
-AtomS3U is an integrated Livebook, distributed Erlang, and AtomVM control package for the AtomS3U board and M5Stack RollerCAN. It includes the Livebook client, board-side firmware source, Raspberry Pi deployment instructions, and a sectioned executable notebook.
-
-The companion [Wave](https://github.com/Jup33Q/wave) package provides deterministic scalar and RGB waveform sampling. AtomS3U owns scheduling, network sessions, hardware transactions, and safety lifecycles.
-
-## Architecture
-
-* `AtomS3U.RollerCAN` controls the motor through a 750 ms heartbeat and an independent 3500 ms board watchdog.
-* `AtomS3U.RollerCAN.RGB` controls the RollerCAN device LEDs without a motor session.
-* `AtomS3U.RGB` controls the separate AtomS3U onboard WS2812 LED.
-* `Grove.RollerCANServer` exclusively owns RollerCAN I2C on the board.
-* `AtomS3UServer` supervises motor, RollerCAN RGB, and onboard RGB workers with one-for-one isolation.
-
-Motor wave playback enables real motion. Confirm mechanical and power safety before calling `enable` or `AtomS3U.RollerCAN.wave/1`.
+AtomS3U controls the AtomS3U onboard RGB LED and M5Stack RollerCAN motor from Livebook through distributed Erlang. Scalar and RGB waveform sampling is provided by [Wave](https://hex.pm/packages/wave).
 
 ## Installation
 
@@ -22,70 +10,49 @@ def deps do
 end
 ```
 
-For a checkout before the Hex release:
+## Hardware configuration
 
-```sh
-git clone https://github.com/Jup33Q/wave.git
-git clone https://github.com/Jup33Q/atoms3u.git
-cd atoms3u
-WAVE_PATH=../wave mix deps.get
-WAVE_PATH=../wave mix test
+The board-side firmware requires **AtomVM** on the AtomS3U ESP32-S3. The verified firmware target is AtomVM `v0.7.0-beta.0` with Elixir support. AtomVM runs the board-side servers; the host Elixir package does not replace this dependency.
+
+Configure the board and host with the same distributed Erlang node address and cookie. Public examples use placeholders such as `atoms3u@YOURIP`; replace them with your local values. Wi-Fi credentials in `native/atoms3u_disterl/lib/epmd_disterl.erl` must also be supplied locally.
+
+See [Raspberry Pi Build and Deployment](guides/raspberry_pi.md) for AtomVM firmware building, flashing, and network diagnostics. Open [`livebook/atoms3u_wave_demo.livemd`](livebook/atoms3u_wave_demo.livemd) for executable examples.
+
+Motor wave playback enables real motion. Confirm mechanical and power safety before enabling output.
+
+## RGB functions
+
+`AtomS3U.RGB` controls the onboard WS2812 LED without opening a motor session.
+
+```elixir
+AtomS3U.RGB.set(:red)
+AtomS3U.RGB.set(16)
+AtomS3U.RGB.set(0, 0, 32)
+AtomS3U.RGB.blink(6, 200, :purple)
+AtomS3U.RGB.wave(%Wave.Cycles{min: 0, max: 64, period: 1_500, duration: 5_000})
+AtomS3U.RGB.off()
 ```
 
-`WAVE_PATH` is a development override. Published packages use the Hex dependency `{:wave, "~> 0.1.0"}`.
+`AtomS3U.RollerCAN.RGB` provides the corresponding controls for the RollerCAN device LEDs.
 
-## Livebook
-
-Open [`livebook/atoms3u_wave_demo.livemd`](livebook/atoms3u_wave_demo.livemd) in Livebook. It contains installation, network setup, safety notes, both RGB targets, pure waves, modulated and composed waves, motor playback, synchronized playback, and cleanup.
-
-The verified network uses `atoms3u@YOURIP`, cookie `AtomVM`, and long names. Edit `AtomS3U.Connection` for another network. RGB calls restore node connectivity automatically; motor control additionally requires a fresh session.
-
-## Repository layout
-
-```text
-lib/                       Livebook and distributed Erlang client
-native/atoms3u_disterl/    AtomVM firmware project
-livebook/                  Executable notebook with Markdown sections
-guides/raspberry_pi.md    Pi build, flash, diagnostics, and proxy setup
-guides/ai_workflow.md     AI documentation map, plans, and reusable prompts
+```elixir
+AtomS3U.RollerCAN.RGB.set(:white)
+AtomS3U.RollerCAN.RGB.blink(6, 200, :purple)
+AtomS3U.RollerCAN.RGB.off()
 ```
 
-See [Raspberry Pi Build and Deployment](guides/raspberry_pi.md) before compiling or flashing the firmware. Wi-Fi credentials are placeholders in the public source and must be supplied locally.
+## Motor functions
 
-## Verification
-
-```sh
-WAVE_PATH=../wave mix format --check-formatted
-WAVE_PATH=../wave mix test
-WAVE_PATH=../wave mix docs
-mix hex.build
+```elixir
+:ok = AtomS3U.RollerCAN.connect()
+AtomS3U.RollerCAN.set_speed(100)
+AtomS3U.RollerCAN.enable(1_000)
+AtomS3U.RollerCAN.status()
+AtomS3U.RollerCAN.disable()
+AtomS3U.RollerCAN.stop()
 ```
 
-The AtomVM project has its own toolchain under `native/atoms3u_disterl`; the host package tests do not flash hardware or enable a motor.
-
-## Manual Hex authentication and release
-
-Publishing is intentionally a manual operation because Hex may require account authentication, OAuth, or a six-digit OTP code. If your network uses a proxy, export its real address first:
-
-```sh
-export HTTP_PROXY=http://proxy.example:8080
-export HTTPS_PROXY=http://proxy.example:8080
-export ALL_PROXY=http://proxy.example:8080
-export NO_PROXY=localhost,127.0.0.1,YOUR_NETWORK/24
-mix hex.user auth
-```
-
-Publish Wave first, then AtomS3U:
-
-```sh
-cd /path/to/wave
-mix hex.publish
-
-cd /path/to/atoms3u
-mix hex.publish
-```
-
-Review the package contents and confirm interactively. Do not use `--yes` when an OTP prompt is expected. After Wave is publicly available, run the AtomS3U checks without `WAVE_PATH` to verify the released dependency path.
+`set_mode/1` accepts `1` for speed, `2` for position, `3` for current, and `4` for encoder mode. `wave/1` starts validated scalar waveform playback and enables motor output.
 
 ## License
 

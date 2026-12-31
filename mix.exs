@@ -50,7 +50,6 @@ defmodule Atoms3u.MixProject do
       extras: [
         "README.md",
         "guides/raspberry_pi.md",
-        "guides/ai_workflow.md",
         "livebook/atoms3u_wave_demo.livemd"
       ]
     ]

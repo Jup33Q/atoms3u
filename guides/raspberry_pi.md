@@ -16,8 +16,7 @@ building, edit `lib/epmd_disterl.erl` and replace `YOUR_WIFI_SSID` and
 `YOUR_WIFI_PASSWORD`. Keep real credentials out of Git commits.
 
 The AtomS3U USB device is expected at `/dev/atoms3u`. A persistent symlink can
-identify the board by its USB serial metadata. The verified board MAC address is
-`YOUR_BOARD_MAC`.
+identify the board by its USB serial metadata.
 
 ## Build and package
 
@@ -63,18 +62,3 @@ Do not send empty connections or nonstandard packets to port 4369. Serial logs
 can distinguish Wi-Fi failures from epmd or net_kernel failures. If Wi-Fi is
 already started, `network:wait_for_sta/2` can return `already_started`; the
 included recovery code accepts this state and resumes distribution.
-
-## Proxy and package downloads
-
-If the Pi requires an HTTP proxy, configure it before `mix deps.get` or Git
-operations. Use the actual proxy address for your network:
-
-```sh
-export HTTP_PROXY=http://proxy.example:8080
-export HTTPS_PROXY=http://proxy.example:8080
-export ALL_PROXY=http://proxy.example:8080
-export NO_PROXY=localhost,127.0.0.1,YOUR_NETWORK/24
-```
-
-Keep local device addresses out of the proxy path. If GitHub or Hex access fails,
-verify proxy reachability and DNS before changing the firmware or build files.

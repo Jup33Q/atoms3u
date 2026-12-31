@@ -6,7 +6,7 @@ defmodule AtomS3U.Connection do
   heartbeat-backed session established by `connect/0`.
   """
 
-  @target :"atoms3u@YOURIP"
+  @target :atoms3u@YOURIP
   @cookie :AtomVM
   @heartbeat_ms 750
 
